@@ -149,6 +149,15 @@ public static class CrashDoctor
             foreach (ManagementObject mo in searcher.Get())
             {
                 var provider = mo["DriverProviderName"] as string ?? string.Empty;
+
+                // 微软基础显示适配器（Microsoft Basic Display Adapter）不是真实显卡驱动：
+                // 它的 DriverDate 是 2006-06-21 这种占位值，纳入计算会得出 244 个月之类的
+                // 荒谬错配（2026-12-13 在 CI runner 上实测暴露）。
+                if (provider.Contains("Microsoft", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 // 优先取独显（NVIDIA / AMD 独立显卡），核显日期通常跟随系统
                 if (provider.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
                     provider.Contains("Advanced Micro", StringComparison.OrdinalIgnoreCase))
@@ -169,7 +178,11 @@ public static class CrashDoctor
                 try
                 {
                     var dt = ManagementDateTimeConverter.ToDateTime(raw.ToString());
-                    report.GpuDriverDate = dt.Date;
+                    // 早于 2015 年的日期基本都是占位/未安装驱动的默认值，不予采信
+                    if (dt.Year >= 2015)
+                    {
+                        report.GpuDriverDate = dt.Date;
+                    }
                 }
                 catch { }
             }
