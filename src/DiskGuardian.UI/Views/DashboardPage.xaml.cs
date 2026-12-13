@@ -23,6 +23,43 @@ public partial class DashboardPage : Page
         _ = RefreshBrowserStatusAsync();
         _ = RefreshDeviceStatusAsync();
         _ = RefreshPowerStatusAsync();
+        _ = RefreshCrashStatusAsync();
+    }
+
+    /// <summary>
+    /// 用 CrashDoctor 的结果填充顶部 InfoBar：
+    /// 版本号、观察期天数、WDDM 与显卡驱动错配、近期崩溃次数，全部动态读取，
+    /// 避免每次 Windows 大版本更新后还要手改 XAML 里写死的 "25H2/26H2"。
+    /// </summary>
+    private async Task RefreshCrashStatusAsync()
+    {
+        try
+        {
+            var report = await Task.Run(() => CrashDoctor.Diagnose());
+
+            CrashGuardBar.Title = report.ObservationMode
+                ? $"{report.OsDisplayVersion} 蓝屏观察期 · 第 {report.ObservationDays} 天"
+                : $"{report.OsDisplayVersion} 内核健康正常";
+
+            CrashGuardBar.Message =
+                $"{report.SummaryMessage} ｜ WDDM {report.WddmVersion} / 显卡 {report.GpuDriverVersion}，" +
+                $"错配 {report.MismatchDisplay}" +
+                (report.MismatchWarning ? "（超过 6 个月，再崩优先怀疑此项）" : "") +
+                " ｜ 已锁定 winevt 事件日志、崩溃转储与 dedicateddumpfile.sys";
+
+            CrashGuardBar.Severity = report.HealthRating switch
+            {
+                "danger" => InfoBarSeverity.Error,
+                "warning" => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Success
+            };
+        }
+        catch (Exception ex)
+        {
+            CrashGuardBar.Title = "内核健康状态读取失败";
+            CrashGuardBar.Message = ex.Message;
+            CrashGuardBar.Severity = InfoBarSeverity.Warning;
+        }
     }
 
     private void RefreshDrives()

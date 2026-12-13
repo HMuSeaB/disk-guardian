@@ -24,10 +24,11 @@
                         ToolTipService.ToolTip="并发刷新磁盘水位、网络代理、外壳截图、浏览器显存与硬件风暴诊断"/>
             </Grid>
 
-            <!-- 26H2 观察期与禁区指示卡片 -->
-            <InfoBar Title="26H2 蓝屏观察期防护生效中" 
-                     Message="已锁定 winevt 事件日志、崩溃转储 (dmp) 与专用转储文件 (dedicateddumpfile.sys)，硬禁区代码化自测 100% PASS。" 
-                     IsOpen="True" Severity="Success" IsClosable="False"/>
+            <!-- 内核健康与蓝屏观察期指示卡片（内容由 CrashDoctor 动态填充） -->
+            <InfoBar x:Name="CrashGuardBar"
+                     Title="正在读取内核健康状态…"
+                     Message="CrashDoctor 正在检查系统版本、WDDM/显卡驱动错配、近期崩溃与转储配置。"
+                     IsOpen="True" Severity="Informational" IsClosable="False"/>
 
             <!-- 系统网络与幽灵代理体检卡片 (ProxyDoctor) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

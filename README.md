@@ -190,6 +190,15 @@ disk-guardian --purge
 | `--fix-proxy` | 幽灵代理安全清洗 | 自动备份注册表，清洗 DefaultConnectionSettings 手动位，WinINet 广播生效 |
 | `--check-shell` | 桌面外壳体检 | 检测 Win11 现代 Fluent 命令栏 Blocked 拦截、SeparateProcess 进程冲突与提权上下文 |
 | `--fix-shell` | 恢复 Win11 原生外壳 | 解除注册表命令栏阻断，重置进程隔离策略为 0，广播 WM_SETTINGCHANGE 设置刷新 |
+| `--check-crash` | 内核健康与蓝屏观察期体检 | 读系统版本、观察期天数、WDDM 与显卡驱动错配跨度、近期 BugCheck 次数、Minidump 现存与专用转储配置；评级 danger 时退出码为 2 |
+| `--check-devices` | 硬件风暴体检 | 15 分钟 BTHUSB/USBHUB3/USBXHCI 事件风暴、PnP 错误设备、输入宿主内存膨胀 |
+| `--reset-input` | 刷新输入宿主 | 安全重启 `TextInputHost` / `StartMenuExperienceHost`，不触碰 `explorer.exe` |
+| `--disable-error-devices` | 禁用重复异常设备 | 只处理「存在同名健康兄弟节点且报 Code 10」的冗余虚拟设备 |
+| `--check-startup` | 启动项体检 | 8 维扫描：Run/RunOnce、启动文件夹、Auto 服务、计划任务、Winsock NSP、AppInit_DLLs、图标角标 |
+| `--optimize-startup` | 启动项一键优化 | 按安全白名单批量无损禁用冗余自启，保留代理、PaVIO 与核心服务 |
+| `--check-power` | 电源调度体检 | `PERFEPP` / `PERFEPP1` / `CPMINCORES` / `PERFBOOSTMODE` 与运行态联动 |
+| `--optimize-power` | 温和降温调优 | 免管理员，插电 `PERFEPP=45%` / `PERFEPP1=50%`，不限制满载性能 |
+| `--restore-power` | 恢复电源默认 | 回到 `PERFEPP=10%` / `PERFEPP1=33%` |
 | `--create-shortcut` | 快捷方式生成 | 动态解析当前桌面路径，调用 Win32 原生 COM 接口生成 `DiskGuardian.lnk` |
 | `--level <1/2/3>` | 清理安全级别 | 默认 1（纯快速安全缓存）；2 级需重下构建产物；3 级需确认关键数据 |
 | `--apply` | 执行清理操作 | 默认安全移入回收站（两步可撤销） |

@@ -116,6 +116,11 @@ public static class Program
             return RunRestorePower();
         }
 
+        if (args.Contains("--check-crash"))
+        {
+            return RunCheckCrash();
+        }
+
         int level = 1;
         for (int i = 0; i < args.Length; i++)
         {
@@ -565,6 +570,28 @@ public static class Program
         }
         Console.WriteLine($"\n[完成] 成功无损禁用 {okCount} 项，失败 {failCount} 项（系统服务/高权限任务需以管理员运行）。");
         return failCount > 0 ? 1 : 0;
+    }
+
+    private static int RunCheckCrash()
+    {
+        Console.WriteLine("=== disk-guardian 内核健康与蓝屏观察期体检 (CrashDoctor) ===");
+        Console.WriteLine();
+        var report = CrashDoctor.Diagnose();
+
+        Console.WriteLine($"健康评级: {report.HealthRatingDisplay}");
+        Console.WriteLine($"系统版本: {report.OsBuildDisplay}");
+        Console.WriteLine($"观察期  : {report.ObservationDisplay}");
+        Console.WriteLine($"WDDM    : {report.WddmVersion}（{(report.WddmDate.HasValue ? report.WddmDate.Value.ToString("yyyy-MM-dd") : "?")}）");
+        Console.WriteLine($"显卡驱动: {report.GpuDriverVersion}（{(report.GpuDriverDate.HasValue ? report.GpuDriverDate.Value.ToString("yyyy-MM-dd") : "?")}）");
+        Console.WriteLine($"错配跨度: {report.MismatchDisplay}");
+        Console.WriteLine();
+        Console.WriteLine($"[诊断结论]: {report.SummaryMessage}");
+        foreach (var d in report.Details)
+        {
+            Console.WriteLine($"  · {d}");
+        }
+
+        return report.HealthRating == "danger" ? 2 : 0;
     }
 
     private static int RunCheckPower()
