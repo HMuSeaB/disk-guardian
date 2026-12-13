@@ -58,6 +58,13 @@ public sealed class CrashDiagnosticReport
     // ---- 崩溃 ----
     public int BugCheckCount { get; set; }
     public DateTime? LastBugCheck { get; set; }
+
+    /// <summary>观察窗口内的 Minidump 数量。事件日志被清理时，这是唯一剩下的证据。</summary>
+    public int DumpCountInWindow { get; set; }
+
+    /// <summary>综合事件日志与转储文件得到的「最近崩溃证据时间」。</summary>
+    public DateTime? LastCrash { get; set; }
+
     public List<DumpFileInfo> Dumps { get; set; } = new();
 
     // ---- 转储配置 ----
@@ -277,15 +284,37 @@ public static class CrashDoctor
 
     private static void Evaluate(CrashDiagnosticReport report, int lookbackDays)
     {
-        // 观察期判定：近期仍有崩溃，或仍在为取证保留专用转储 → 视为观察期
-        report.ObservationMode = report.BugCheckCount > 0 || report.DedicatedDumpConfigured;
+        // 窗口内的崩溃转储也算证据。2026-12-13 实测：11-24 崩过一次，但事件日志里的
+        // 1001/41 已被清理工具删光，只剩 Minidump 里的孤证。只看事件日志会误判成「无崩溃」。
+        var windowStart = DateTime.Now.AddDays(-lookbackDays);
+        var recentDumps = report.Dumps.Where(d => d.Modified >= windowStart).ToList();
+        report.DumpCountInWindow = recentDumps.Count;
 
-        var anchor = report.LastBugCheck ?? report.WddmDate ?? DateTime.Today;
-        report.ObservationStart = anchor.Date;
-        report.ObservationDays = Math.Max(0, (DateTime.Today - anchor.Date).Days);
+        DateTime? lastDump = recentDumps.Count > 0 ? recentDumps[0].Modified : null;
+
+        DateTime? lastCrash = report.LastBugCheck;
+        if (lastDump.HasValue && (!lastCrash.HasValue || lastDump.Value > lastCrash.Value))
+        {
+            lastCrash = lastDump;
+        }
+
+        report.LastCrash = lastCrash;
+
+        // 观察期判定：近期仍有崩溃证据，或仍在为取证保留专用转储 → 视为观察期
+        bool hasCrash = lastCrash.HasValue;
+        report.ObservationMode = hasCrash || report.DedicatedDumpConfigured;
+
+        // 起算点取「最近一次重大变更」：最后崩溃证据 与 WDDM 更新日期 中较晚的那个。
+        // 26H2 之类的大版本落地会重置观察期计时。
+        var candidates = new List<DateTime>();
+        if (lastCrash.HasValue) candidates.Add(lastCrash.Value.Date);
+        if (report.WddmDate.HasValue) candidates.Add(report.WddmDate.Value.Date);
+
+        var anchor = candidates.Count > 0 ? candidates.Max() : DateTime.Today;
+        report.ObservationStart = anchor;
+        report.ObservationDays = Math.Max(0, (DateTime.Today - anchor).Days);
 
         // 评级：崩溃 + 错配同时存在最危险
-        bool hasCrash = report.BugCheckCount > 0;
         bool mismatch = report.MismatchWarning;
 
         report.HealthRating = hasCrash && mismatch
@@ -296,7 +325,20 @@ public static class CrashDoctor
 
         if (hasCrash)
         {
-            parts.Add($"{lookbackDays} 天内出现 {report.BugCheckCount} 次蓝屏/异常关机");
+            if (report.BugCheckCount > 0 && report.DumpCountInWindow > 0)
+            {
+                parts.Add($"{lookbackDays} 天内 {report.BugCheckCount} 条崩溃事件 + " +
+                          $"{report.DumpCountInWindow} 个崩溃转储");
+            }
+            else if (report.BugCheckCount > 0)
+            {
+                parts.Add($"{lookbackDays} 天内出现 {report.BugCheckCount} 次蓝屏/异常关机");
+            }
+            else
+            {
+                parts.Add($"{lookbackDays} 天内存在 {report.DumpCountInWindow} 个崩溃转储" +
+                          "（事件日志无对应记录，可能已被清理）");
+            }
         }
 
         if (mismatch)
@@ -331,14 +373,22 @@ public static class CrashDoctor
         report.Details.Add($"错配跨度: {report.MismatchDisplay}" +
                            (mismatch ? " —— 超过 6 个月，若再崩溃应优先怀疑此项" : ""));
 
-        if (report.LastBugCheck.HasValue)
+        if (report.LastCrash.HasValue)
         {
-            report.Details.Add($"最后一次崩溃: {report.LastBugCheck.Value:yyyy-MM-dd HH:mm}");
+            var src = report.BugCheckCount > 0 && report.DumpCountInWindow > 0
+                ? "事件日志 + 转储"
+                : (report.BugCheckCount > 0 ? "仅事件日志" : "仅转储文件（事件日志已缺失）");
+            report.Details.Add($"最后崩溃证据: {report.LastCrash.Value:yyyy-MM-dd HH:mm}（来源: {src}）");
+        }
+        else
+        {
+            report.Details.Add($"近 {lookbackDays} 天无崩溃证据（事件日志与转储均为空）");
         }
 
         if (report.Dumps.Count > 0)
         {
-            report.Details.Add($"Minidump 现存 {report.Dumps.Count} 个，最新: " +
+            report.Details.Add($"Minidump 现存 {report.Dumps.Count} 个（近 {lookbackDays} 天内 " +
+                               $"{report.DumpCountInWindow} 个），最新: " +
                                $"{report.Dumps[0].Name}（{report.Dumps[0].SizeDisplay}，" +
                                $"{report.Dumps[0].Modified:yyyy-MM-dd}）");
         }
