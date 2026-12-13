@@ -28,7 +28,7 @@ docs/
 
 | 文档路径 | 核心内容 | 状态 | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| [`docs/incidents/2026-11-04-bsod-incident-and-rules.md`](incidents/2026-11-04-bsod-incident-and-rules.md) | **蓝屏事故与禁区溯源**：详细记录 2026-11-04 来酷 N176 机器的 5 次 BugCheck、证据断链教训，以及如何一对一衍生出 `HARD_DENY`。 | **基石 / 有效** | 追溯“为什么不能清理事件日志和转储”、了解 25H2 观察期禁区时阅读。 |
+| [`docs/incidents/2026-11-04-bsod-incident-and-rules.md`](incidents/2026-11-04-bsod-incident-and-rules.md) | **蓝屏事故与禁区溯源**：详细记录 2026-11-04 来酷 N176 机器的 11 次 BugCheck（含 11-24 复发）、证据断链教训、2026-12-13 被推上 26H2 后的驱动错配，以及如何一对一衍生出 `HARD_DENY`。 | **基石 / 有效** | 追溯“为什么不能清理事件日志和转储”、了解 26H2 观察期禁区时阅读。 |
 | [`docs/architecture/evidence-ledger-design.md`](architecture/evidence-ledger-design.md) | **证据台账架构**：五层体系契约（探针、台账、策略、执行器、验证回写），机器状态动态输入，消除散落脚本与认知断层。 | **架构 / 规划** | 扩展系统模块、引入新探针（如 REA）、对接执行器时阅读。 |
 | [`docs/research/dism-reverse-and-integration.md`](research/dism-reverse-and-integration.md) | **Dism++ 黑盒取证与整合**：448KB `Data.xml` 逆向分析、PE 导出表、71 条规则冲突与吸收候选、现代开发工具链（DXCache/pnpm）空白证明。 | **调研 / 有效** | 扩充 `rules.json`、对比外部规则库、评估系统优化开关时阅读。 |
 | [`docs/data/dism-rules-inventory.json`](data/dism-rules-inventory.json) | 71 条 Dism++ 清理规则的完整结构化 JSON 清单。 | **机器数据** | 自动化规则转译与批量校验脚本的输入源。 |

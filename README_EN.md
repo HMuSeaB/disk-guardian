@@ -6,7 +6,7 @@
 
   <p><b>Windows Native Workspace & System Deep Guardian · Blue-Screen Incident Safe · Agent IDE Proxy Doctor</b></p>
 
-  <p>Covering Dism++ blind spots · Shader & Dev cache itemized governance · Ghost proxy penetration · 25H2 BSOD observation protection</p>
+  <p>Covering Dism++ blind spots · Shader & Dev cache itemized governance · Ghost proxy penetration · 26H2 BSOD observation protection</p>
 
   <p align="center">
     <a href="README.md">简体中文</a> • <b>English</b>
