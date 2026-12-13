@@ -304,9 +304,17 @@ public static class CrashDoctor
             parts.Add($"WDDM 与显卡驱动错配 {report.MismatchDisplay}");
         }
 
-        report.SummaryMessage = parts.Count == 0
-            ? $"近 {lookbackDays} 天无崩溃，WDDM 与显卡驱动版本协调（错配 {report.MismatchDisplay}）。"
-            : $"内核健康需关注：{string.Join("；", parts)}。";
+        if (parts.Count == 0)
+        {
+            // 错配算不出来（缺显卡驱动日期）时不能断言"协调"，那只会在无驱动环境下误导人
+            report.SummaryMessage = report.MismatchMonths.HasValue
+                ? $"近 {lookbackDays} 天无崩溃，WDDM 与显卡驱动版本协调（错配 {report.MismatchDisplay}）。"
+                : $"近 {lookbackDays} 天无崩溃；显卡驱动信息缺失，错配无法判定。";
+        }
+        else
+        {
+            report.SummaryMessage = $"内核健康需关注：{string.Join("；", parts)}。";
+        }
 
         // 明细
         report.Details.Add($"系统版本: {report.OsBuildDisplay}");
