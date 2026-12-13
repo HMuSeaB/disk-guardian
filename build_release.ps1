@@ -15,6 +15,18 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# 1b. CrashDoctor 冒烟：只验证「能跑起来、不抛异常」。
+#     注意 --check-crash 在评级 danger 时退出码为 2，这是预期结果，不能当成失败；
+#     真正的失败是其它退出码（例如未捕获异常导致的非 0/2 值）。
+Write-Host "`n[1b/4] 正在运行 CrashDoctor 内核健康体检冒烟..." -ForegroundColor Yellow
+dotnet run --project src/DiskGuardian.Cli/DiskGuardian.Cli.csproj -c Release -p:Platform=x64 -r win-x64 -- --check-crash
+$crashRc = $LASTEXITCODE
+if ($crashRc -ne 0 -and $crashRc -ne 2) {
+    Write-Host "CrashDoctor 冒烟失败（rc=$crashRc），终止构建！" -ForegroundColor Red
+    exit 1
+}
+Write-Host "CrashDoctor 冒烟通过（rc=$crashRc；0=optimal/warning，2=danger）" -ForegroundColor Green
+
 # 2. 构建 WinUI 3 应用与依赖至 app/ 目录
 Write-Host "`n[2/4] 正在编译 WinUI 3 桌面端核心与收纳依赖..." -ForegroundColor Yellow
 $winuiPkg = "$distDir/DiskGuardian-WinUI3"
