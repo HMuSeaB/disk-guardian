@@ -51,6 +51,7 @@ public partial class DashboardPage : Page
             {
                 "danger" => InfoBarSeverity.Error,
                 "warning" => InfoBarSeverity.Warning,
+                "observing" => InfoBarSeverity.Informational,
                 _ => InfoBarSeverity.Success
             };
         }

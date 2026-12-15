@@ -72,12 +72,13 @@ public sealed class CrashDiagnosticReport
     public string DedicatedDumpPath { get; set; } = string.Empty;
 
     // ---- 结论 ----
-    public string HealthRating { get; set; } = "optimal"; // optimal / warning / danger
+    public string HealthRating { get; set; } = "optimal"; // optimal / observing / warning / danger
 
     public string HealthRatingDisplay => HealthRating switch
     {
         "danger" => "🔴 需处理",
         "warning" => "⚠️ 需关注",
+        "observing" => "🟡 观察期中",
         _ => "✅ 正常"
     };
 
@@ -314,12 +315,31 @@ public static class CrashDoctor
         report.ObservationStart = anchor;
         report.ObservationDays = Math.Max(0, (DateTime.Today - anchor).Days);
 
-        // 评级：崩溃 + 错配同时存在最危险
+        // 评级要区分两件事：
+        //   1) 最近一次崩溃之后有没有「重大变更」——Windows 大版本更新或显卡驱动更新；
+        //   2) 当前是否还存在「驱动错配」这个可修的问题。
+        // 场景（2026-12-15 实测）：装完 NVIDIA 621.47 后，错配从 7.7 个月降到 0.5 个月，
+        // 但 30 天内仍有 2 次崩溃的旧记录。旧逻辑只按键值算，把已修好的问题也算成「需关注」。
+        // 此时正确状态是「观察中」：不是 optimal（毕竟刚崩过），也不是 warning（问题已修）。
         bool mismatch = report.MismatchWarning;
 
-        report.HealthRating = hasCrash && mismatch
-            ? "danger"
-            : (hasCrash || mismatch ? "warning" : "optimal");
+        DateTime? lastMajorChange = null;
+        if (report.WddmDate.HasValue) lastMajorChange = report.WddmDate.Value.Date;
+        if (report.GpuDriverDate.HasValue &&
+            (!lastMajorChange.HasValue || report.GpuDriverDate.Value.Date > lastMajorChange.Value))
+        {
+            lastMajorChange = report.GpuDriverDate.Value.Date;
+        }
+
+        // 只有「崩溃发生在最后一次重大变更之后」才算仍活跃的问题。
+        // 精确到日期即可：同一天内先崩后装驱动也会被算作「变更前的崩溃」。
+        bool crashSinceChange = hasCrash && lastMajorChange.HasValue &&
+                               lastCrash!.Value.Date > lastMajorChange.Value;
+
+        if (crashSinceChange && mismatch) report.HealthRating = "danger";
+        else if (crashSinceChange || mismatch) report.HealthRating = "warning";
+        else if (hasCrash && !crashSinceChange) report.HealthRating = "observing";
+        else report.HealthRating = "optimal";
 
         var parts = new List<string>();
 
@@ -352,6 +372,14 @@ public static class CrashDoctor
             report.SummaryMessage = report.MismatchMonths.HasValue
                 ? $"近 {lookbackDays} 天无崩溃，WDDM 与显卡驱动版本协调（错配 {report.MismatchDisplay}）。"
                 : $"近 {lookbackDays} 天无崩溃；显卡驱动信息缺失，错配无法判定。";
+        }
+        else if (!crashSinceChange && hasCrash && !mismatch)
+        {
+            // 崩溃都发生在最后一次重大变更之前，且现在没有错配 → 观察期，不是继续告警
+            report.SummaryMessage =
+                $"观察期中：{string.Join("；", parts)}。" +
+                $"这些崩溃都发生在 {lastMajorChange:yyyy-MM-dd} 的变更之前；" +
+                $"错配已降至 {report.MismatchDisplay}，需观察 {lookbackDays} 天看是否复发。";
         }
         else
         {
