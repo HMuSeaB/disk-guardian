@@ -20,6 +20,7 @@ public partial class DashboardPage : Page
         RefreshDrives();
         _ = RefreshProxyStatusAsync();
         _ = RefreshExplorerStatusAsync();
+        _ = RefreshGhostsStatusAsync();
         _ = RefreshBrowserStatusAsync();
         _ = RefreshDeviceStatusAsync();
         _ = RefreshPowerStatusAsync();
@@ -372,6 +373,7 @@ public partial class DashboardPage : Page
             DetailExplorerSepProcText.Text = report.SeparateProcessDisplay;
             DetailExplorerIntegrityText.Text = report.IntegrityStatusDisplay;
             DetailExplorerSnippingText.Text = report.SnippingStatusDisplay;
+            DetailExplorerGhostsText.Text = report.GhostWindowsDisplay;
 
             if (report.Details.Count > 0)
             {
@@ -464,6 +466,176 @@ public partial class DashboardPage : Page
         }
 
         await RefreshExplorerStatusAsync();
+    }
+
+    private async void CleanExplorerGhosts_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var (ok, count, msg) = await Task.Run(() => ExplorerDoctor.CleanGhostWindows());
+            var tip = new ContentDialog
+            {
+                Title = ok ? "🧹 Explorer 幽灵窗口清理完成" : "清理提示",
+                Content = msg,
+                CloseButtonText = "确定",
+                XamlRoot = this.XamlRoot
+            };
+            await tip.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            var tip = new ContentDialog
+            {
+                Title = "清理遇到异常",
+                Content = ex.Message,
+                CloseButtonText = "确定",
+                XamlRoot = this.XamlRoot
+            };
+            await tip.ShowAsync();
+        }
+        finally
+        {
+            await RefreshExplorerStatusAsync();
+            await RefreshGhostsStatusAsync();
+        }
+    }
+
+    private System.Collections.Generic.List<GhostProcessItem> _lastGhostItems = new();
+
+    private (string? filter, int? port) ParseGhostFilterInput()
+    {
+        var raw = GhostFilterBox?.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(raw)) return (null, null);
+
+        var portText = raw.StartsWith(':') ? raw[1..] : raw;
+        if (int.TryParse(portText, out int port) && port > 0 && port <= 65535)
+        {
+            return (null, port);
+        }
+
+        return (raw, null);
+    }
+
+    private async Task RefreshGhostsStatusAsync()
+    {
+        try
+        {
+            var (filter, port) = ParseGhostFilterInput();
+            var report = await Task.Run(() => GhostProcessDoctor.Diagnose(filter, port));
+
+            _lastGhostItems = report.Items;
+            GhostSummaryText.Text = report.Summary;
+            GhostItemsControl.ItemsSource = report.Items;
+            GhostEmptyHintText.Visibility = report.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            if (report.HasGhosts)
+            {
+                GhostStatusIcon.Glyph = "\uE7BA";
+                GhostStatusIcon.Foreground = (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
+                GhostBadgeText.Text = $"发现 {report.TotalGhostCount + report.ExplorerGhostWindowCount} 项残留";
+                GhostListExpander.IsExpanded = report.Items.Count > 0;
+            }
+            else
+            {
+                GhostStatusIcon.Glyph = "\uE73E";
+                GhostStatusIcon.Foreground = (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
+                GhostBadgeText.Text = "后台纯净";
+            }
+        }
+        catch (Exception ex)
+        {
+            GhostSummaryText.Text = $"幽灵进程扫描异常: {ex.Message}";
+        }
+    }
+
+    private async void RefreshGhosts_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshGhostsStatusAsync();
+    }
+
+    private async void CleanGhosts_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshGhostsStatusAsync();
+        var (filter, port) = ParseGhostFilterInput();
+        bool cleanExplorer = string.IsNullOrWhiteSpace(filter) && !port.HasValue;
+
+        if (_lastGhostItems.Count == 0)
+        {
+            if (cleanExplorer)
+            {
+                var (ok, count, msg) = await Task.Run(() => ExplorerDoctor.CleanGhostWindows());
+                var tip = new ContentDialog
+                {
+                    Title = ok ? "🧹 清理完成" : "清理提示",
+                    Content = count > 0 ? msg : "当前未发现需要清理的幽灵进程或 Explorer 隐藏窗口。",
+                    CloseButtonText = "确定",
+                    XamlRoot = this.XamlRoot
+                };
+                await tip.ShowAsync();
+                await RefreshGhostsStatusAsync();
+                return;
+            }
+
+            var emptyTip = new ContentDialog
+            {
+                Title = "无需清理",
+                Content = "未扫描到符合条件的后台进程。",
+                CloseButtonText = "确定",
+                XamlRoot = this.XamlRoot
+            };
+            await emptyTip.ShowAsync();
+            return;
+        }
+
+        var previewLines = System.Linq.Enumerable.Take(_lastGhostItems, 6)
+            .Select(i => $"· [{i.CategoryDisplay}] {i.ProcessName} (PID {i.Pid}, {i.MemoryHuman}, 端口 {i.PortsDisplay})");
+        var more = _lastGhostItems.Count > 6 ? $"\n... 等共 {_lastGhostItems.Count} 个进程" : "";
+
+        var confirm = new ContentDialog
+        {
+            Title = "确认清理开发期幽灵进程",
+            Content = $"即将终止以下 {_lastGhostItems.Count} 个进程（已自动排除系统核心、当前应用与 IDE 宿主）：\n\n{string.Join("\n", previewLines)}{more}\n\n是否继续？",
+            PrimaryButtonText = "确认清理",
+            CloseButtonText = "取消",
+            XamlRoot = this.XamlRoot
+        };
+
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var pids = _lastGhostItems.Select(i => i.Pid).ToList();
+        var res = await Task.Run(() => GhostProcessDoctor.KillProcesses(pids, cleanExplorer));
+
+        var resultTip = new ContentDialog
+        {
+            Title = res.Succeeded ? "🧹 幽灵进程清理完成" : "清理完成（部分失败）",
+            Content = $"{res.Message}\n\n{string.Join("\n", System.Linq.Enumerable.Take(res.Details, 10))}",
+            CloseButtonText = "确定",
+            XamlRoot = this.XamlRoot
+        };
+        await resultTip.ShowAsync();
+
+        await RefreshGhostsStatusAsync();
+        await RefreshExplorerStatusAsync();
+    }
+
+    private async void KillSingleGhost_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not int pid) return;
+
+        var res = await Task.Run(() => GhostProcessDoctor.KillProcesses(new[] { pid }, alsoCleanExplorerGhosts: false));
+        if (!res.Succeeded)
+        {
+            var tip = new ContentDialog
+            {
+                Title = "结束进程失败",
+                Content = string.Join("\n", res.Details),
+                CloseButtonText = "确定",
+                XamlRoot = this.XamlRoot
+            };
+            await tip.ShowAsync();
+        }
+
+        await RefreshGhostsStatusAsync();
     }
 
     private async Task RefreshBrowserStatusAsync()

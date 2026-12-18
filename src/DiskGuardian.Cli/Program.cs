@@ -66,6 +66,21 @@ public static class Program
             return RunResetSnipping();
         }
 
+        if (args.Contains("--clean-explorer-ghosts"))
+        {
+            return RunCleanExplorerGhosts();
+        }
+
+        if (args.Contains("--check-ghosts"))
+        {
+            return RunCheckGhosts(args);
+        }
+
+        if (args.Contains("--clean-ghosts"))
+        {
+            return RunCleanGhosts(args);
+        }
+
         if (args.Contains("--check-browser"))
         {
             return RunCheckBrowser();
@@ -356,6 +371,7 @@ public static class Program
         Console.WriteLine($"  * 现代Fluent命令栏: {report.BlockedStatusDisplay}");
         Console.WriteLine($"  * 窗口多进程策略:   {report.SeparateProcessDisplay}");
         Console.WriteLine($"  * 快捷截图工具:     {report.SnippingStatusDisplay}");
+        Console.WriteLine($"  * 幽灵隐藏窗口:     {report.GhostWindowsDisplay}");
         Console.WriteLine($"  * 运行权限环境:     {report.IntegrityStatusDisplay}");
 
         if (report.Details.Count > 0)
@@ -371,7 +387,7 @@ public static class Program
         if (report.HasAnomaly)
         {
             Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine("【建议】检测到系统外壳降级/阻断风险！可执行: disk-guardian --fix-shell 进行一键安全恢复。");
+            Console.WriteLine("【建议】检测到系统外壳降级/阻断或幽灵窗口风险！可执行: disk-guardian --fix-shell 或 --clean-explorer-ghosts");
             Console.ResetColor();
             return 1;
         }
@@ -626,5 +642,109 @@ public static class Program
         var (ok, msg) = PowerDoctor.RestoreDefault();
         Console.WriteLine($"{(ok ? "[成功]" : "[失败]")} {msg}");
         return ok ? 0 : 1;
+    }
+
+    private static int RunCleanExplorerGhosts()
+    {
+        Console.WriteLine("=== disk-guardian 清理 Explorer 幽灵隐藏窗口 (Visible=False) ===");
+        var (ok, count, msg) = ExplorerDoctor.CleanGhostWindows();
+        Console.ForegroundColor = ok ? ConsoleColor.Green : ConsoleColor.Red;
+        Console.WriteLine($"{(ok ? "[成功]" : "[失败]")} {msg}");
+        Console.ResetColor();
+        return ok ? 0 : 1;
+    }
+
+    private static (string? filter, int? port) ParseGhostArgs(string[] args)
+    {
+        string? filter = null;
+        int? port = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--filter" && i + 1 < args.Length)
+            {
+                filter = args[++i];
+            }
+            else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[++i], out int p))
+            {
+                port = p;
+            }
+        }
+        return (filter, port);
+    }
+
+    private static int RunCheckGhosts(string[] args)
+    {
+        var (filter, port) = ParseGhostArgs(args);
+        Console.WriteLine("=== disk-guardian 开发期幽灵进程与隐藏窗口体检 (GhostProcessDoctor) ===\n");
+        if (!string.IsNullOrWhiteSpace(filter) || port.HasValue)
+        {
+            Console.WriteLine($"过滤条件: filter=\"{filter ?? "*"}\"  port={(port.HasValue ? port.Value.ToString() : "*")}\n");
+        }
+
+        var report = GhostProcessDoctor.Diagnose(filter, port);
+        Console.WriteLine($"【扫描结论】: {report.Summary}");
+        Console.WriteLine($"  * 幽灵/重复进程数: {report.TotalGhostCount} 个 (总内存 {report.TotalMemoryHuman})");
+        if (!port.HasValue && string.IsNullOrWhiteSpace(filter))
+        {
+            Console.WriteLine($"  * Explorer 隐藏窗: {report.ExplorerGhostWindowCount} 个");
+        }
+
+        if (report.Items.Count > 0)
+        {
+            Console.WriteLine("\n--- 疑似幽灵进程清单 ---");
+            foreach (var item in report.Items)
+            {
+                Console.WriteLine($"  · [{item.CategoryDisplay}] {item.ProcessName,-18} PID={item.Pid,-6} 内存={item.MemoryHuman,-9} 端口={item.PortsDisplay,-8}");
+                Console.WriteLine($"    原因: {item.Reason}");
+                Console.WriteLine($"    命令: {item.CommandLineShort}");
+            }
+            Console.WriteLine("\n提示: 如确认清理上述进程，请追加 --yes 参数运行: disk-guardian --clean-ghosts --yes");
+        }
+
+        return report.HasGhosts ? 1 : 0;
+    }
+
+    private static int RunCleanGhosts(string[] args)
+    {
+        var (filter, port) = ParseGhostArgs(args);
+        bool confirmed = args.Contains("--yes") || args.Contains("-y");
+
+        Console.WriteLine("=== disk-guardian 开发期幽灵进程与隐藏窗口清理 (GhostProcessDoctor) ===\n");
+        var report = GhostProcessDoctor.Diagnose(filter, port);
+
+        if (!report.HasGhosts)
+        {
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[干净] 未发现可清理的幽灵进程或 Explorer 隐藏窗口。");
+            Console.ResetColor();
+            return 0;
+        }
+
+        Console.WriteLine($"[预览] {report.Summary}");
+        foreach (var item in report.Items)
+        {
+            Console.WriteLine($"  · [{item.CategoryDisplay}] {item.ProcessName} (PID={item.Pid}, {item.MemoryHuman}, 端口={item.PortsDisplay}) - {item.CommandLineShort}");
+        }
+
+        if (!confirmed && report.Items.Count > 0)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("\n[安全保护] 仅扫描预览，未终止进程。确认清理请加上 --yes 参数。");
+            Console.ResetColor();
+            return 1;
+        }
+
+        var res = GhostProcessDoctor.KillProcesses(
+            report.Items.Select(i => i.Pid),
+            alsoCleanExplorerGhosts: !port.HasValue && string.IsNullOrWhiteSpace(filter));
+
+        foreach (var d in res.Details)
+        {
+            Console.WriteLine($"  {d}");
+        }
+        Console.ForegroundColor = res.Succeeded ? ConsoleColor.Green : ConsoleColor.Yellow;
+        Console.WriteLine($"\n[结果] {res.Message}");
+        Console.ResetColor();
+        return res.Succeeded ? 0 : 1;
     }
 }

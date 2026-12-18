@@ -26,7 +26,9 @@ public sealed record ExplorerDiagnosisResult(
     string IntegrityStatusDisplay,
     int StuckSnippingCount = 0,
     bool IsSnippingStuck = false,
-    string SnippingStatusDisplay = "正常");
+    string SnippingStatusDisplay = "正常",
+    int GhostWindowCount = 0,
+    string GhostWindowsDisplay = "无幽灵窗口 (正常)");
 
 /// <summary>
 /// 资源管理器与系统外壳修复报告
@@ -144,6 +146,21 @@ public static class ExplorerDoctor
             }
         }
 
+        // 3.5 探测 Explorer 幽灵隐藏窗口 (Visible = False)
+        var ghostWindows = DetectGhostExplorerWindows();
+        int ghostWindowCount = ghostWindows.Count;
+        bool hasGhostWindows = ghostWindowCount > 0;
+        string ghostWindowsDisplay = hasGhostWindows
+            ? $"⚠️ 发现 {ghostWindowCount} 个隐藏幽灵窗口"
+            : "无幽灵窗口 (正常)";
+
+        if (hasGhostWindows)
+        {
+            var sample = string.Join(", ", ghostWindows.Take(3));
+            var suffix = ghostWindowCount > 3 ? $" 等共 {ghostWindowCount} 个" : "";
+            details.Add($"· [幽灵窗口告警] 检测到 {ghostWindowCount} 个 Explorer 隐藏窗口 (Visible=False: {sample}{suffix})，通常由外部脚本误传 windowsHide:true 产生，建议一键清理。");
+        }
+
         // 4. 探测当前运行上下文权限
         bool isElevated = false;
         try
@@ -169,7 +186,7 @@ public static class ExplorerDoctor
         string blockedDisplay = modernBlocked ? $"异常拦截 ({blockedLocations})" : "正常放行 (Fluent 原生)";
         string sepDisplay = separateProcess ? "已开启 (会破坏多标签页)" : "未开启 (单宿主共享)";
 
-        bool hasAnomaly = modernBlocked || separateProcess || isSnippingStuck;
+        bool hasAnomaly = modernBlocked || separateProcess || isSnippingStuck || hasGhostWindows;
 
         string shellArch;
         string summary;
@@ -187,6 +204,7 @@ public static class ExplorerDoctor
             if (modernBlocked) issues.Add("现代 Fluent 命令栏被注册表屏蔽");
             if (separateProcess) issues.Add("开启了独立进程导致多标签页脱轨");
             if (isSnippingStuck) issues.Add($"截图工具僵死堆积 ({stuckSnippingCount} 进程)");
+            if (hasGhostWindows) issues.Add($"存在 {ghostWindowCount} 个 Explorer 幽灵隐藏窗口");
 
             summary = $"检测到 {issues.Count} 项外壳异常：{string.Join("，", issues)}。";
 
@@ -237,7 +255,9 @@ public static class ExplorerDoctor
             integrityDisplay,
             stuckSnippingCount,
             isSnippingStuck,
-            snippingDisplay);
+            snippingDisplay,
+            ghostWindowCount,
+            ghostWindowsDisplay);
     }
 
     /// <summary>
@@ -275,6 +295,164 @@ public static class ExplorerDoctor
         catch (Exception ex)
         {
             return (false, 0, $"重置截图工具遇到异常: {ex.Message}");
+        }
+    }
+
+    private static List<string> DetectGhostExplorerWindows()
+    {
+        var ghosts = new List<string>();
+        object? shell = null;
+        object? windows = null;
+
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellType == null) return ghosts;
+
+            shell = Activator.CreateInstance(shellType);
+            if (shell == null) return ghosts;
+
+            windows = shellType.InvokeMember("Windows", System.Reflection.BindingFlags.InvokeMethod, null, shell, null);
+            if (windows == null) return ghosts;
+
+            int count = Convert.ToInt32(windows.GetType().InvokeMember("Count", System.Reflection.BindingFlags.GetProperty, null, windows, null));
+            for (int i = 0; i < count; i++)
+            {
+                object? win = null;
+                try
+                {
+                    win = windows.GetType().InvokeMember("Item", System.Reflection.BindingFlags.InvokeMethod, null, windows, new object[] { i });
+                    if (win == null) continue;
+
+                    var winType = win.GetType();
+                    bool visible = Convert.ToBoolean(winType.InvokeMember("Visible", System.Reflection.BindingFlags.GetProperty, null, win, null));
+                    if (!visible)
+                    {
+                        string? url = winType.InvokeMember("LocationURL", System.Reflection.BindingFlags.GetProperty, null, win, null)?.ToString();
+                        string? name = winType.InvokeMember("LocationName", System.Reflection.BindingFlags.GetProperty, null, win, null)?.ToString();
+                        string label = !string.IsNullOrWhiteSpace(url) ? url : (!string.IsNullOrWhiteSpace(name) ? name : "<未知隐藏窗口>");
+                        ghosts.Add(label);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (win != null && Marshal.IsComObject(win))
+                    {
+                        try { Marshal.ReleaseComObject(win); } catch { }
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (windows != null && Marshal.IsComObject(windows))
+            {
+                try { Marshal.ReleaseComObject(windows); } catch { }
+            }
+            if (shell != null && Marshal.IsComObject(shell))
+            {
+                try { Marshal.ReleaseComObject(shell); } catch { }
+            }
+        }
+
+        return ghosts;
+    }
+
+    /// <summary>
+    /// 优雅清理所有 Explorer 幽灵隐藏窗口 (Shell.Application 中 Visible=False 的窗口)
+    /// 绝不触碰可见窗口，也绝不暴力杀死 explorer.exe 宿主进程
+    /// </summary>
+    public static (bool Succeeded, int CleanedCount, string Message) CleanGhostWindows()
+    {
+        object? shell = null;
+        object? windows = null;
+        var toClose = new List<object>();
+
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellType == null)
+                return (false, 0, "无法加载 Shell.Application COM 组件。");
+
+            shell = Activator.CreateInstance(shellType);
+            if (shell == null)
+                return (false, 0, "无法实例化 Shell.Application。");
+
+            windows = shellType.InvokeMember("Windows", System.Reflection.BindingFlags.InvokeMethod, null, shell, null);
+            if (windows == null)
+                return (true, 0, "当前无活动的资源管理器窗口。");
+
+            int count = Convert.ToInt32(windows.GetType().InvokeMember("Count", System.Reflection.BindingFlags.GetProperty, null, windows, null));
+            for (int i = 0; i < count; i++)
+            {
+                object? win = null;
+                try
+                {
+                    win = windows.GetType().InvokeMember("Item", System.Reflection.BindingFlags.InvokeMethod, null, windows, new object[] { i });
+                    if (win == null) continue;
+
+                    bool visible = Convert.ToBoolean(win.GetType().InvokeMember("Visible", System.Reflection.BindingFlags.GetProperty, null, win, null));
+                    if (!visible)
+                    {
+                        toClose.Add(win);
+                        win = null; // 移交所有权给 toClose 列表，稍后统一释放
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (win != null && Marshal.IsComObject(win))
+                    {
+                        try { Marshal.ReleaseComObject(win); } catch { }
+                    }
+                }
+            }
+
+            int cleaned = 0;
+            foreach (var ghost in toClose)
+            {
+                try
+                {
+                    ghost.GetType().InvokeMember("Quit", System.Reflection.BindingFlags.InvokeMethod, null, ghost, null);
+                    cleaned++;
+                }
+                catch { }
+                finally
+                {
+                    if (Marshal.IsComObject(ghost))
+                    {
+                        try { Marshal.ReleaseComObject(ghost); } catch { }
+                    }
+                }
+            }
+
+            return (true, cleaned, cleaned > 0
+                ? $"已安全关闭 {cleaned} 个 Explorer 幽灵隐藏窗口 (Visible=False)，正常可见窗口与桌面外壳未受任何影响。"
+                : "当前系统干净，未发现 Explorer 幽灵隐藏窗口。");
+        }
+        catch (Exception ex)
+        {
+            foreach (var item in toClose)
+            {
+                if (Marshal.IsComObject(item))
+                {
+                    try { Marshal.ReleaseComObject(item); } catch { }
+                }
+            }
+            return (false, 0, $"清理 Explorer 幽灵窗口时遇到异常: {ex.Message}");
+        }
+        finally
+        {
+            if (windows != null && Marshal.IsComObject(windows))
+            {
+                try { Marshal.ReleaseComObject(windows); } catch { }
+            }
+            if (shell != null && Marshal.IsComObject(shell))
+            {
+                try { Marshal.ReleaseComObject(shell); } catch { }
+            }
         }
     }
 

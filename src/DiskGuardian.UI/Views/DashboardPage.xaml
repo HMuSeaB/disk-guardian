@@ -133,6 +133,7 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="注册表 DWORD (ProxyEnable):" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -194,6 +195,8 @@
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button Content="重新体检" Click="RefreshExplorer_Click"/>
+                            <Button Content="🧹 清理幽灵窗口" Click="CleanExplorerGhosts_Click"
+                                    ToolTipService.ToolTip="优雅关闭 Shell.Application 中 Visible=False 的隐藏资源管理器窗口，绝不杀 explorer.exe"/>
                             <Button Content="⚡ 一键重置截图" Click="ResetSnipping_Click" 
                                     ToolTipService.ToolTip="清理后台堆积的 SnippingTool 僵死进程，释放剪贴板与屏幕捕获锁，秒解快捷键截图卡死"/>
                             <Button x:Name="FixExplorerButton" Content="一键恢复 Win11 原生" Click="FixExplorer_Click" 
@@ -269,6 +272,7 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Windows 内核版本:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -285,11 +289,89 @@
 
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="快捷截图工具运行状态:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 <TextBlock x:Name="DetailExplorerSnippingText" Grid.Row="4" Grid.Column="1" Text="--" FontSize="12"/>
+
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Explorer 幽灵隐藏窗口:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock x:Name="DetailExplorerGhostsText" Grid.Row="5" Grid.Column="1" Text="--" FontSize="12"/>
                             </Grid>
 
                             <TextBlock Text="取证分析日志与修复建议:" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock x:Name="ExplorerDetailLogsText" Text="无异常日志" 
                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="11" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- 开发期幽灵进程与孤儿进程治理卡片 (GhostProcessDoctor) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="18,16">
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <FontIcon x:Name="GhostStatusIcon" Glyph="&#xE756;" FontSize="18" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
+                                <TextBlock Text="开发期幽灵进程治理 (GhostProcessDoctor)" FontWeight="SemiBold" FontSize="16"/>
+                                <Border x:Name="GhostStatusBadge" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,2">
+                                    <TextBlock x:Name="GhostBadgeText" Text="扫描中..." FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock x:Name="GhostSummaryText" Text="正在扫描无主孤儿进程、重复堆积调试实例与 Explorer 隐藏窗口..."
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBox x:Name="GhostFilterBox" Width="190" PlaceholderText="关键字或端口 (如 :3101)"/>
+                            <Button Content="扫描" Click="RefreshGhosts_Click"/>
+                            <Button x:Name="CleanGhostsButton" Content="🧹 一键清理" Click="CleanGhosts_Click"
+                                    Style="{ThemeResource AccentButtonStyle}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Expander x:Name="GhostListExpander" Header="查看检测到的疑似幽灵进程清单" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="8" Padding="4,6">
+                            <TextBlock x:Name="GhostEmptyHintText" Text="当前未发现无主孤儿或重复堆积进程。"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="12"/>
+                            <ItemsControl x:Name="GhostItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                                CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Spacing="3">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{Binding ProcessName}" FontWeight="SemiBold" FontSize="13"/>
+                                                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="6,1">
+                                                            <TextBlock Text="{Binding CategoryDisplay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                        </Border>
+                                                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                                            <Run Text="PID:"/>
+                                                            <Run Text="{Binding Pid}"/>
+                                                            <Run Text=" · 内存:"/>
+                                                            <Run Text="{Binding MemoryHuman}"/>
+                                                            <Run Text=" · 端口:"/>
+                                                            <Run Text="{Binding PortsDisplay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Reason}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding CommandLineShort}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="结束" Tag="{Binding Pid}" Click="KillSingleGhost_Click" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Expander>
                 </StackPanel>
